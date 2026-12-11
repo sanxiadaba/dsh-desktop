@@ -7,6 +7,7 @@ mod input;
 mod selftest;
 mod shot;
 mod store;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod uia;
@@ -85,10 +86,10 @@ fn main() {
 /// 否则用 DESK_WATCHDOG_MS 或默认 60 秒。不按命令名特判。
 fn watchdog_budget(args: &Args) -> Duration {
     let declared_ms = args.int("--timeout-ms").ok().flatten().or_else(|| {
-        args.int("--seconds")
+        args.number("--seconds")
             .ok()
             .flatten()
-            .map(|s| s.saturating_mul(1000))
+            .map(|s| (s * 1000.0).max(0.0) as i64)
     });
     if let Some(ms) = declared_ms {
         return Duration::from_millis(ms.max(1000) as u64 + 30_000);
@@ -201,7 +202,9 @@ fn run(argv: &[String]) -> Result<(String, Value)> {
     match cmd {
         "help" => Ok(("help".into(), json!({ "help": cli::help_for("") }))),
         "status" => Ok(("status".into(), status()?)),
-        "windows" => Ok(("windows".into(), windows_cmd(&args)?)),
+        "windows" => Ok(("windows".into(), telemetry::windows_cmd(&args)?)),
+        "watch" => Ok(("watch".into(), telemetry::watch_cmd(&args)?)),
+        "state" => Ok(("state".into(), telemetry::state_cmd(&args)?)),
         "snap" => Ok(("snap".into(), snap_cmd(&args)?)),
         "find" => Ok(("find".into(), find_cmd(&args)?)),
         "click" => click_cmd(&args),
@@ -354,15 +357,6 @@ fn status() -> Result<Value> {
         "foreground": foreground.map(|w| json!({"id": w.id, "title": w.title, "exe": w.exe})),
         "state_dir": state_dir().display().to_string(),
     }))
-}
-
-fn windows_cmd(args: &Args) -> Result<Value> {
-    let mut all = win::enum_windows();
-    if !args.has("--all") {
-        all.retain(|w| !w.title.is_empty() && w.pid != std::process::id());
-    }
-    all.sort_by(|a, b| a.pid.cmp(&b.pid).then(a.title.cmp(&b.title)));
-    Ok(json!(all))
 }
 
 fn walk_options(args: &Args) -> Result<WalkOptions> {

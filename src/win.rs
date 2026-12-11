@@ -2,6 +2,7 @@
 
 use crate::error::{DeskError, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
@@ -14,7 +15,9 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    SEND_MESSAGE_TIMEOUT_FLAGS, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, WM_NULL,
+    WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
@@ -222,6 +225,144 @@ pub fn window_rect(hwnd: HWND) -> Rect {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// 窗口遥测（只读）：windows / watch / state 用的底层取值。
+// 这些函数都不激活窗口、不改 Z 序、不移动光标。
+// ---------------------------------------------------------------------------
+
+pub fn hwnd_from_u64(v: u64) -> HWND {
+    HWND(v as usize as *mut _)
+}
+
+pub fn hwnd_value(hwnd: HWND) -> u64 {
+    hwnd.0 as usize as u64
+}
+
+pub fn foreground_hwnd() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+pub fn is_alive(hwnd: HWND) -> bool {
+    unsafe { IsWindow(Some(hwnd)).as_bool() }
+}
+
+pub fn is_visible(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd).as_bool() }
+}
+
+pub fn is_minimized(hwnd: HWND) -> bool {
+    unsafe { IsIconic(hwnd).as_bool() }
+}
+
+/// 窗口所属线程是否已经 5 秒没处理消息（`IsHungAppWindow`）。
+///
+/// 微软说明它只用于判断"要不要把窗口画成幽灵态"，不是严格的健康检查；
+/// 作为遥测信号足够，真正的可响应性由 `window_responds` 的 WM_NULL 往返确认。
+pub fn is_hung(hwnd: HWND) -> bool {
+    unsafe { IsHungAppWindow(hwnd).as_bool() }
+}
+
+pub fn window_dpi(hwnd: HWND) -> u32 {
+    unsafe { GetDpiForWindow(hwnd) }
+}
+
+/// 枚举全部顶层 HWND，**不做**可见性/工具窗口过滤。
+/// 过滤交给调用方：`--all` 要能看到隐藏窗口和 DWM 幽灵窗口。
+pub fn enum_hwnds() -> Vec<HWND> {
+    let mut out: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_hwnd_proc),
+            LPARAM(&mut out as *mut Vec<HWND> as isize),
+        );
+    }
+    out
+}
+
+unsafe extern "system" fn enum_hwnd_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+    out.push(hwnd);
+    BOOL(1)
+}
+
+/// 返回 (pid, tid)。
+pub fn window_pid_tid(hwnd: HWND) -> (u32, u32) {
+    let mut pid: u32 = 0;
+    let tid = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid as *mut u32)) };
+    (pid, tid)
+}
+
+/// owner 窗口；没有 owner 时返回 0（HWND 0 不是合法窗口）。
+pub fn owner_window(hwnd: HWND) -> u64 {
+    unsafe { GetWindow(hwnd, GW_OWNER).ok().map(hwnd_value).unwrap_or(0) }
+}
+
+pub fn window_ex_style(hwnd: HWND) -> u32 {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 }
+}
+
+/// 挂在别的虚拟桌面 / 被 DWM 隐藏的窗口（UWP 常见）。
+pub fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked: u32 = 0;
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    hr.is_ok() && cloaked != 0
+}
+
+/// 给窗口线程发一个 `WM_NULL` 并等回复：能在超时内回来说明消息循环还活着。
+///
+/// `SMTO_ABORTIFHUNG` 让系统对已经判定的挂起线程立刻返回，不白等满超时；
+/// `SMTO_BLOCK` 防止调用线程被别的消息打断。返回 false 只代表"没在超时内回复"。
+pub fn window_responds(hwnd: HWND, timeout_ms: u32) -> bool {
+    let flags = SEND_MESSAGE_TIMEOUT_FLAGS(SMTO_ABORTIFHUNG.0 | SMTO_BLOCK.0);
+    let mut result: usize = 0;
+    let lresult = unsafe {
+        SendMessageTimeoutW(
+            hwnd,
+            WM_NULL,
+            windows::Win32::Foundation::WPARAM(0),
+            windows::Win32::Foundation::LPARAM(0),
+            flags,
+            timeout_ms,
+            Some(&mut result),
+        )
+    };
+    lresult.0 != 0
+}
+
+/// 每个进程的线程数（一次 Toolhelp 快照，按 pid 汇总）。
+pub fn thread_counts() -> HashMap<u32, u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
+    let mut out: HashMap<u32, u32> = HashMap::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else {
+            return out;
+        };
+        let mut entry = THREADENTRY32 {
+            dwSize: std::mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
+        if Thread32First(snapshot, &mut entry).is_ok() {
+            loop {
+                *out.entry(entry.th32OwnerProcessID).or_insert(0) += 1;
+                if Thread32Next(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+    }
+    out
 }
 
 /// 目标窗口所在线程里真正持有键盘焦点的子控件。

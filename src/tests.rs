@@ -230,4 +230,170 @@ fn watchdog_budget_follows_declared_timeout() {
     );
     let plain = crate::cli::Args::new(&argv(&[]));
     assert!(crate::watchdog_budget(&plain).as_millis() >= 5_000);
+    // watch 的秒数可以是小数，看门狗预算也要跟着算，不能回落到默认值。
+    // 预算下限是 1 秒，所以 0.6s 按 1s 算。
+    let fractional = crate::cli::Args::new(&argv(&["--seconds", "0.6"]));
+    assert_eq!(
+        crate::watchdog_budget(&fractional).as_millis(),
+        1_000 + 30_000
+    );
+}
+
+#[test]
+fn number_option_accepts_decimals_and_rejects_garbage() {
+    let a = Args::new(&argv(&["--seconds", "0.6"]));
+    assert_eq!(a.number("--seconds").unwrap(), Some(0.6));
+    assert!(
+        Args::new(&argv(&["--seconds", "abc"]))
+            .number("--seconds")
+            .is_err()
+    );
+}
+
+#[test]
+fn windows_json_schema_is_stable() {
+    // 直接调命令函数，绕过管理员门槛：这里只验证枚举与字段。
+    let data = crate::telemetry::windows_cmd(&Args::new(&argv(&["--all"])))
+        .expect("desk windows --all 应该成功");
+    let windows = data
+        .get("windows")
+        .and_then(|v| v.as_array())
+        .expect("data.windows 必须是数组");
+    assert_eq!(
+        data.get("count").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+        windows.len(),
+        "data.count 必须等于 data.windows 的长度"
+    );
+    assert!(!windows.is_empty(), "至少应该枚举到一个顶层窗口");
+    for w in windows {
+        for key in [
+            "id",
+            "hwnd",
+            "title",
+            "class",
+            "visible",
+            "minimized",
+            "hung",
+            "pid",
+            "tid",
+            "exe",
+            "owner_hwnd",
+            "exstyle",
+            "rect",
+            "topmost",
+            "ghost",
+            "focused",
+            "dpi",
+            "elevated",
+            "integrity",
+        ] {
+            assert!(w.get(key).is_some(), "窗口缺少字段 {key}：{w}");
+        }
+        for key in ["x", "y", "w", "h"] {
+            assert!(w["rect"].get(key).is_some(), "rect 缺少字段 {key}");
+        }
+        assert_ne!(w["hwnd"].as_u64().unwrap_or(0), 0, "hwnd 不能是 0");
+        assert!(w["visible"].is_boolean());
+        assert!(w["hung"].is_boolean());
+        assert!(w["ghost"].is_boolean());
+        assert!(w["topmost"].is_boolean());
+        assert!(w["exstyle"].is_number());
+    }
+
+    // 默认视图必须保持旧行为：只要可见窗口。
+    let visible =
+        crate::telemetry::windows_cmd(&Args::new(&argv(&[]))).expect("desk windows 应该成功");
+    for w in visible["windows"].as_array().unwrap() {
+        assert_eq!(w["visible"], true, "默认视图不该出现隐藏窗口：{w}");
+    }
+}
+
+#[test]
+fn watch_returns_well_formed_events_even_when_nothing_changes() {
+    // 0.6 秒、200ms 间隔：至少一次采样，events 必须是数组（允许为空）。
+    let data = crate::telemetry::watch_cmd(&Args::new(&argv(&[
+        "--seconds",
+        "0.6",
+        "--interval-ms",
+        "200",
+        "--all",
+    ])))
+    .expect("desk watch 应该成功");
+    assert!(data["samples"].as_u64().unwrap_or(0) >= 1, "至少要采样一次");
+    assert!(data["interval_ms"].as_u64() == Some(200));
+    let events = data["events"].as_array().expect("data.events 必须是数组");
+    let final_rows = data["final"].as_array().expect("data.final 必须是数组");
+    assert!(!final_rows.is_empty(), "final 应该是空桌面的快照");
+    let kinds = [
+        "add", "remove", "title", "shown", "hidden", "hung", "respond",
+    ];
+    for ev in events {
+        for key in ["t_ms", "kind", "hwnd", "title", "class", "pid"] {
+            assert!(ev.get(key).is_some(), "事件缺少字段 {key}：{ev}");
+        }
+        let kind = ev["kind"].as_str().unwrap();
+        assert!(kinds.contains(&kind), "未知事件类型：{kind}");
+        assert!(ev["t_ms"].as_u64().is_some(), "t_ms 必须是数字");
+        assert_ne!(ev["hwnd"].as_u64().unwrap_or(0), 0);
+    }
+}
+
+#[test]
+fn state_reports_process_and_window_health() {
+    let all = crate::telemetry::windows_cmd(&Args::new(&argv(&["--all"])))
+        .expect("desk windows --all 应该成功");
+    let first = all["windows"]
+        .as_array()
+        .and_then(|w| w.first())
+        .cloned()
+        .expect("至少应该有一个窗口");
+    let id = first["id"].as_str().unwrap().to_string();
+    let data = crate::telemetry::state_cmd(&Args::new(&argv(&["--window", &id])))
+        .expect("desk state --window 应该成功");
+    assert_eq!(data["count"].as_u64(), Some(1));
+    let process = &data["processes"][0];
+    for key in [
+        "pid",
+        "exe",
+        "responding",
+        "responding_hwnd",
+        "threads",
+        "windows_total",
+        "visible",
+        "hidden",
+        "hung",
+        "windows",
+    ] {
+        assert!(process.get(key).is_some(), "进程缺少字段 {key}");
+    }
+    assert!(process["responding"].is_boolean());
+    assert_eq!(
+        process["visible"].as_u64().unwrap() + process["hidden"].as_u64().unwrap(),
+        process["windows_total"].as_u64().unwrap(),
+        "visible + hidden 必须等于 windows_total"
+    );
+    for key in [
+        "id",
+        "hwnd",
+        "pid",
+        "tid",
+        "title",
+        "class",
+        "visible",
+        "minimized",
+        "hung",
+        "ghost",
+        "owner",
+        "foreground",
+    ] {
+        assert!(data["window"].get(key).is_some(), "窗口缺少字段 {key}");
+    }
+    assert_eq!(data["window"]["id"], id.as_str());
+}
+
+#[test]
+fn ghost_detection_covers_class_and_dwm() {
+    assert!(crate::telemetry::is_ghost("Ghost", "whatever.exe"));
+    assert!(crate::telemetry::is_ghost("SomeClass", "dwm.exe"));
+    assert!(!crate::telemetry::is_ghost("Notepad", "notepad.exe"));
 }

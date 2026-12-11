@@ -63,6 +63,20 @@ impl Args {
                 .map_err(|_| DeskError::new("BAD_ARGS", format!("{name} 需要一个整数，收到：{v}"))),
         }
     }
+
+    /// 浮点选项（`watch --seconds 0.6` 这种秒级小数）。
+    pub fn number(&self, name: &str) -> Result<Option<f64>> {
+        match self.opt(name) {
+            None => Ok(None),
+            Some(v) => match v.parse::<f64>() {
+                Ok(f) if f.is_finite() => Ok(Some(f)),
+                _ => Err(DeskError::new(
+                    "BAD_ARGS",
+                    format!("{name} 需要一个数字，收到：{v}"),
+                )),
+            },
+        }
+    }
 }
 
 fn takes_value(flag: &str) -> bool {
@@ -87,6 +101,8 @@ fn takes_value(flag: &str) -> bool {
             | "--title"
             | "--exe"
             | "--dir"
+            | "--pid"
+            | "--interval-ms"
     )
 }
 
@@ -111,6 +127,8 @@ pub const VALUE_FLAGS: &[&str] = &[
     "--exe",
     "--dir",
     "--seconds",
+    "--pid",
+    "--interval-ms",
 ];
 
 /// 纯开关。
@@ -172,7 +190,11 @@ pub const HELP_MAIN: &str = r#"desk — Windows 桌面控制（观察 / 语义�
 本工具不做物理输入：不发 SendInput、不移动光标、不把窗口切到前台。动作只走两条路——UIA 语义，或向目标窗口投递消息。
 
 观察
-  windows  [--all]                      列出窗口（默认只要标题非空、非本进程的）
+  windows  [--all] [--pid N] [--title 文本]
+                                         列出顶层窗口；--all 含隐藏窗口与 DWM 幽灵窗口
+  watch    --seconds N [--interval-ms 200] [--pid N] [--title 文本] [--all]
+                                         采样窗口集合，只返回变化事件（add/remove/title/shown/hidden/hung/respond）
+  state    [--pid N | --window <id>]     进程/窗口健康：是否响应、挂起窗口数、线程数、幽灵窗口
   status                                环境、完整性级别、前台窗口
   snap     --window <id> [--depth N] [--limit N] [--raw]
            [--actionable] [--name 文本]  读 UIA 树，输出带 @ref 的元素（必须给 --window）
@@ -218,6 +240,15 @@ ref 形如 @s1a2b:e3，由 snap 生成；界面一变就重新 snap。
 
 pub fn help_for(cmd: &str) -> &'static str {
     match cmd {
+        "windows" => {
+            "desk windows [--all] [--pid N] [--title SUBSTR]\n列出顶层窗口。默认只列可见、非工具窗口、标题非空、且不是本进程的窗口（旧行为）。\n--all 连隐藏/工具窗口一起列（含 DWM 幽灵窗口）；--pid 按进程过滤；--title 按标题子串过滤（不区分 ASCII 大小写）。\n输出 data = {\"count\":N,\"windows\":[{hwnd,title,class,visible,minimized,hung,pid,tid,exe,owner_hwnd,exstyle,rect{x,y,w,h},topmost,ghost,...}]}。"
+        }
+        "watch" => {
+            "desk watch --seconds N [--interval-ms 200] [--pid N] [--title SUBSTR] [--all]\n在 N 秒内按间隔采样窗口集合，只返回变化事件。\n事件 kind：add/remove/title/shown/hidden/hung/respond；t_ms 是相对开始采样的毫秒。\ndata = {\"seconds\":N,\"interval_ms\":200,\"samples\":N,\"events\":[...],\"final\":[窗口快照]}。"
+        }
+        "state" => {
+            "desk state [--pid N | --window <id>]\n按进程汇总窗口健康：responding（WM_NULL 往返）、threads、windows_total/visible/hidden/hung，\n每个窗口带 foreground/hung/ghost/owner。--window 会额外返回该窗口的 data.window。\n不给目标时返回所有拥有顶层窗口的进程。"
+        }
         "snap" => {
             "desk snap [--window <id>] [--depth N] [--limit N] [--raw] [--actionable] [--name 文本]\n读 UIA 树。每个元素带 @ref、role、name、actions、rect、depth。\n--actionable 只留能动的元素；--raw 用 RawView（含不可见脚手架）。"
         }

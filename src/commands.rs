@@ -33,6 +33,8 @@ pub const COMMANDS: &[CmdSpec] = &[
     cmd("elevate", false),
     // 观察
     cmd("windows", true),
+    cmd("watch", true),
+    cmd("state", true),
     cmd("snap", true),
     cmd("find", true),
     cmd("info", true),

@@ -50,8 +50,8 @@ if (-not (Test-Path $desk)) { throw "desk.exe 不存在，先运行 $env:USERPRO
 ## 主循环
 
 ```powershell
-# 1. 找窗口（字段在 .data 里）
-$wins = (& $desk windows | ConvertFrom-Json).data
+# 1. 找窗口（字段在 .data.windows 里）
+$wins = (& $desk windows | ConvertFrom-Json).data.windows
 $win  = $wins | Where-Object { $_.title -like '*记事本*' } | Select-Object -First 1
 $win.id, $win.title
 
@@ -142,6 +142,78 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 
 `restore` 只恢复不激活；工具里没有把窗口切到前台的命令。
 
+## 窗口遥测（排障 / 逆向）
+
+界面不对但还不想点的时候，先看窗口本身。`windows` 看当前全集，`watch` 看随时间的变化，
+`state` 看进程/窗口健康。三个命令都只读：不激活窗口、不改 Z 序、不动光标。
+
+```powershell
+& $desk windows                                  # 可见窗口（旧行为）
+& $desk windows --all                            # 含隐藏窗口 / DWM 幽灵窗口
+& $desk windows --all --pid 2080 --title 记事本   # 按进程 + 标题过滤（标题不区分 ASCII 大小写）
+& $desk watch --seconds 5 --interval-ms 200 --all # 5 秒内的窗口变化事件
+& $desk state --pid 3144                         # 进程健康
+& $desk state --window w-20238                   # 由窗口反查进程，并附该窗口详情
+& $desk state                                    # 所有拥有顶层窗口的进程
+```
+
+`windows` 的 `data = {count, windows[]}`（**不是数组**），每行字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `id` / `hwnd` | 稳定 id（`w-xxxx`，可回传 `--window`）/ 原始 HWND |
+| `title` / `class` | 标题 / 类名 |
+| `visible` / `minimized` | 是否可见 / 是否最小化 |
+| `hung` | `IsHungAppWindow`：窗口线程已 5 秒没处理消息 |
+| `pid` / `tid` / `exe` | 进程 / 创建窗口的线程 / 进程映像名 |
+| `owner_hwnd` | owner 窗口，没有则为 0 |
+| `exstyle` | `GWL_EXSTYLE`（`0x8` topmost、`0x80` toolwindow、`0x80000` layered） |
+| `rect` | `{x,y,w,h}` 屏幕坐标 |
+| `topmost` / `ghost` | 是否置顶 / 是否 DWM 幽灵（class `Ghost` 或进程 `dwm.exe`） |
+| `focused` / `dpi` / `elevated` / `integrity` | 前台 / DPI / 提权 / 完整性 |
+
+```json
+{"ok":true,"command":"windows","data":{"count":1,"windows":[
+ {"id":"w-20238","hwnd":131640,"title":"新标签页 - Microsoft Edge","class":"Chrome_WidgetWin_1",
+  "visible":true,"minimized":false,"hung":false,"pid":3144,"tid":6692,"exe":"msedge.exe",
+  "owner_hwnd":0,"exstyle":256,"rect":{"x":0,"y":0,"w":1920,"h":1040},
+  "topmost":false,"ghost":false,"focused":true,"dpi":96,"elevated":true,"integrity":"high (0x3000)"}]}}
+```
+
+`watch` 只返回变化：`events[] = {t_ms, kind, hwnd, title, class, pid}`，
+`kind` 是 `add` / `remove` / `title` / `shown` / `hidden` / `hung` / `respond`，
+`t_ms` 相对采样开始。"谁先出现、什么时候停止响应"就按这个顺序读。
+`data` 还带 `seconds`、`interval_ms`、`samples`（采样次数）和 `final[]`（最后一次快照，字段同 `windows`）。
+默认集合与 `windows` 默认视图一致（可见、非工具窗口、标题非空、非本进程）：
+已知窗口变隐藏报 `hidden`（不是 `remove`），再出现报 `shown`；
+新出现的隐藏窗口要加 `--all` 才进集合。
+
+`state` 每个进程带 `responding`（发 `WM_NULL` 等回复）、`responding_hwnd`、`threads`、
+`windows_total/visible/hidden/hung`；`windows[]` 里每个窗口带 `foreground/hung/ghost/owner`。
+`--window` 额外返回 `data.window = {id,hwnd,pid,tid,exe,title,class,visible,minimized,hung,ghost,owner,foreground}`。
+`hung=true` 只是 `IsHungAppWindow` 的判定；要确认消息循环真死了，看 `responding=false`。
+
+```json
+{"ok":true,"command":"state","data":{"count":1,"processes":[
+ {"pid":3144,"exe":"msedge.exe","responding":true,"responding_hwnd":131640,"threads":50,
+  "windows_total":1,"visible":1,"hidden":0,"hung":0,
+  "windows":[{"id":"w-20238","hwnd":131640,"title":"新标签页 - Microsoft Edge",
+   "class":"Chrome_WidgetWin_1","visible":true,"minimized":false,"hung":false,
+   "ghost":false,"owner":0,"foreground":true}]}],
+ "window":null}}
+```
+
+```json
+{"ok":true,"command":"watch","data":{"seconds":3.0,"interval_ms":200,"samples":15,
+ "events":[
+  {"t_ms":961,"kind":"add","hwnd":19793818,"title":"desk selftest","class":"DeskSelftestWindow","pid":2336},
+  {"t_ms":2250,"kind":"remove","hwnd":19793818,"title":"desk selftest","class":"DeskSelftestWindow","pid":2336}],
+ "final":[{"id":"w-20238","hwnd":131640,"title":"…","class":"Chrome_WidgetWin_1","pid":3144,"tid":6692}]}}
+```
+
+> 老脚本注意：`windows` 的 `data` 从裸数组改成了 `{count, windows}`，用 `.data.windows`。
+> `--all` 在忙碌机器上可能返回几百个窗口，先用 `--pid` / `--title` 收窄。
+
 ## 其它命令
 
 ```powershell
@@ -193,8 +265,11 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 | `NO_PATTERN` | 该元素没有这个 UIA 动作 | 换动作（`select`/`toggle`）或加 `--mode bg` |
 | `BG_DELIVER_FAILED` | 目标不处理投递的消息 | 目标可能挂起，或它在 DirectX/UIPI 环境里 |
 | `WINDOW_GONE` | 窗口已关闭 | 重新 `windows` 找 |
+| `PROCESS_NOT_FOUND` | `state --pid` 的进程不存在 | 用 `windows --all` 确认 pid / 进程是否已退出 |
 | `ELEVATION_MISMATCH` | 目标完整性比你高，UIPI 会拦消息 | 用管理员运行 DSH，或 `desk elevate -- <同样的命令>` |
-| `WAIT_TIMEOUT` | 等待条件没出现 | 加大 `--timeout-ms`；先确认程序真的在执行 |`n| `WATCHDOG_TIMEOUT` | 命令超时（目标挂死） | 先 `status`/`windows` 确认，必要时重启目标 |`n| `POINT_UNKNOWN` | 元素在视口外且滚不进来 | 先 `scrollitem`，或用语义动作 |
+| `WAIT_TIMEOUT` | 等待条件没出现 | 加大 `--timeout-ms`；先确认程序真的在执行 |
+| `WATCHDOG_TIMEOUT` | 命令超时（目标挂死） | 先 `status`/`windows` 确认，必要时重启目标 |
+| `POINT_UNKNOWN` | 元素在视口外且滚不进来 | 先 `scrollitem`，或用语义动作 |
 | `NEED_ADMIN` | 当前不是管理员 | 用管理员启动 DSH/终端，或 `desk elevate -- ...` |
 | `BAD_ARGS` | 参数/选项不对（含拼错、缺值） | 按 `desk help` 改；动作类命令必须给 `--window`/`--ref` |
 | `BAD_REF` | ref 格式不对或快照 id 非法 | ref 必须来自本次 `desk snap` |
@@ -226,7 +301,7 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 怀疑环境有问题时先跑自测，它不依赖任何外部程序：
 
 ```powershell
-& $desk selftest            # 9 项：消息注入、子窗口点击/双击/滚轮、键盘、文本、枚举、截图
+& $desk selftest            # 10 项：消息注入、子窗口点击/双击/滚轮、键盘、文本、枚举、截图
 ```
 
 全绿说明注入层是好的，问题就在目标程序那一侧。
