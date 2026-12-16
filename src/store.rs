@@ -33,8 +33,12 @@ pub struct SnapshotFile {
     pub depth: usize,
 }
 
-fn default_limit() -> usize { 300 }
-fn default_depth() -> usize { 16 }
+fn default_limit() -> usize {
+    300
+}
+fn default_depth() -> usize {
+    16
+}
 
 impl SnapshotFile {
     pub fn find(&self, ref_id: &str) -> Option<&Node> {
@@ -143,7 +147,9 @@ pub fn latest_for_window(window_id: &str) -> Option<SnapshotFile> {
     for entry in std::fs::read_dir(dir).ok()?.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        let Some(sid) = name.strip_suffix(".json") else { continue };
+        let Some(sid) = name.strip_suffix(".json") else {
+            continue;
+        };
         if !is_valid_sid(sid) {
             continue;
         }
@@ -152,8 +158,12 @@ pub fn latest_for_window(window_id: &str) -> Option<SnapshotFile> {
             continue;
         }
         let modified = meta.modified().ok()?;
-        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-        let Ok(snap) = serde_json::from_str::<SnapshotFile>(&text) else { continue };
+        let Ok(text) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(snap) = serde_json::from_str::<SnapshotFile>(&text) else {
+            continue;
+        };
         if snap.window_id != window_id {
             continue;
         }

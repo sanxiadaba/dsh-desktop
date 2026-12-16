@@ -258,7 +258,8 @@ pub fn help_for(cmd: &str) -> &'static str {
         }
         "shot" => {
             "desk shot --window <id> [--out 路径] [--max-edge N] | --screen\n截图 PNG。窗口客户区 1:1（默认），被遮挡也能拍；--max-edge N 把长边缩到 N（返回 scale 供坐标映射回原图）。"
-        },        "click" => {
+        }
+        "click" => {
             "desk click <@ref> [--mode semantic|bg] [--verify]\nsemantic=UIA 模式；bg=投递窗口消息。两条路都不会移动光标、不会改变前台。\n--verify 会在动作后重新读一次界面并回报元素状态。\n--observe 会在动作前后各看一眼目标窗口，回报 appeared/disappeared/value_changed/state_changed（changes-only）。"
         }
         "type" => {

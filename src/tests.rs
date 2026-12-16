@@ -403,7 +403,11 @@ fn ghost_detection_covers_class_and_dwm() {
 /// 这些都是"抢前台/动光标"的实现，一旦引入就违背本技能身份。
 #[test]
 fn no_physical_input_symbols_in_action_layer() {
-    for src in [include_str!("input.rs"), include_str!("act.rs"), include_str!("main.rs")] {
+    for src in [
+        include_str!("input.rs"),
+        include_str!("act.rs"),
+        include_str!("main.rs"),
+    ] {
         // 注释里提到 "不发 SendInput" 是文档，不算实现；只看代码部分。
         let code: String = src
             .lines()
@@ -440,7 +444,12 @@ fn synth_node(
         name: name.into(),
         automation_id: String::new(),
         class_name: String::new(),
-        rect: crate::win::Rect { x, y: 10, width: 80, height: 20 },
+        rect: crate::win::Rect {
+            x,
+            y: 10,
+            width: 80,
+            height: 20,
+        },
         actions: vec![],
         value: value.map(str::to_string),
         checked,

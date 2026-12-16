@@ -207,125 +207,124 @@ fn run(argv: &[String]) -> Result<(String, Value)> {
     } else {
         None
     };
-    let mut result = match cmd {
-        "help" => Ok(("help".into(), json!({ "help": cli::help_for("") }))),
-        "status" => Ok(("status".into(), status()?)),
-        "windows" => Ok(("windows".into(), telemetry::windows_cmd(&args)?)),
-        "watch" => Ok(("watch".into(), telemetry::watch_cmd(&args)?)),
-        "state" => Ok(("state".into(), telemetry::state_cmd(&args)?)),
-        "snap" => Ok(("snap".into(), snap_cmd(&args)?)),
-        "find" => Ok(("find".into(), find_cmd(&args)?)),
-        "click" => click_cmd(&args),
-        "rclick" | "dclick" => {
-            let r = args.positionals();
-            let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
-            let uia = Uia::new()?;
-            let v = if cmd == "rclick" {
-                act::right_click(&uia, ref_id)?
-            } else {
-                act::double_click(&uia, ref_id)?
-            };
-            Ok((cmd.into(), v))
-        }
-        "info" => {
-            let r = args.positionals();
-            let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
-            let uia = Uia::new()?;
-            Ok(("info".into(), act::info(&uia, ref_id)?))
-        }
-        "scrollitem" | "scrollinto" => {
-            let r = args.positionals();
-            let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
-            let uia = Uia::new()?;
-            let v = act::scroll_into_view(&uia, ref_id)?;
-            Ok((cmd.into(), v))
-        }
-        "select" | "toggle" | "expand" | "collapse" => {
-            let r = args.positionals();
-            let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
-            let uia = Uia::new()?;
-            let v = match cmd {
-                "select" => act::select(&uia, ref_id)?,
-                "toggle" => act::toggle(&uia, ref_id)?,
-                "expand" => act::expand(&uia, ref_id, true)?,
-                _ => act::expand(&uia, ref_id, false)?,
-            };
-            Ok((cmd.into(), v))
-        }
-        "set" => {
-            let r = args.positionals();
-            let ref_id = r.first().ok_or_else(|| need("<@ref> <value>"))?;
-            let value = r.get(1).ok_or_else(|| need("<@ref> <value>"))?;
-            let uia = Uia::new()?;
-            Ok((cmd.into(), act::set_value(&uia, ref_id, value)?))
-        }
-        "key" => key_cmd(&args),
-        "type" => type_cmd(&args),
-        "wheel" => {
-            let hwnd = target_window(&args)?;
-            let delta = args
-                .int("--delta")?
-                .or(args.int("--amount")?)
-                .unwrap_or(-120) as i32;
-            let (x, y) = match args.opt("--xy") {
-                Some(s) => parse_xy(&s)?,
-                None => window_center(hwnd)?,
-            };
-            Ok((cmd.into(), act::wheel(hwnd, x, y, delta)?))
-        }
-        "scroll" => {
-            // scroll <@ref> [增量]  或  scroll --window <id> [--xy x,y] [--delta N]
-            let r = args.positionals();
-            let delta = match r.get(1).and_then(|s| s.parse::<i32>().ok()) {
-                Some(v) => v,
-                None => args
+    let mut result =
+        match cmd {
+            "help" => Ok(("help".into(), json!({ "help": cli::help_for("") }))),
+            "status" => Ok(("status".into(), status()?)),
+            "windows" => Ok(("windows".into(), telemetry::windows_cmd(&args)?)),
+            "watch" => Ok(("watch".into(), telemetry::watch_cmd(&args)?)),
+            "state" => Ok(("state".into(), telemetry::state_cmd(&args)?)),
+            "snap" => Ok(("snap".into(), snap_cmd(&args)?)),
+            "find" => Ok(("find".into(), find_cmd(&args)?)),
+            "click" => click_cmd(&args),
+            "rclick" | "dclick" => {
+                let r = args.positionals();
+                let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
+                let uia = Uia::new()?;
+                let v = if cmd == "rclick" {
+                    act::right_click(&uia, ref_id)?
+                } else {
+                    act::double_click(&uia, ref_id)?
+                };
+                Ok((cmd.into(), v))
+            }
+            "info" => {
+                let r = args.positionals();
+                let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
+                let uia = Uia::new()?;
+                Ok(("info".into(), act::info(&uia, ref_id)?))
+            }
+            "scrollitem" | "scrollinto" => {
+                let r = args.positionals();
+                let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
+                let uia = Uia::new()?;
+                let v = act::scroll_into_view(&uia, ref_id)?;
+                Ok((cmd.into(), v))
+            }
+            "select" | "toggle" | "expand" | "collapse" => {
+                let r = args.positionals();
+                let ref_id = r.first().ok_or_else(|| need("<@ref>"))?;
+                let uia = Uia::new()?;
+                let v = match cmd {
+                    "select" => act::select(&uia, ref_id)?,
+                    "toggle" => act::toggle(&uia, ref_id)?,
+                    "expand" => act::expand(&uia, ref_id, true)?,
+                    _ => act::expand(&uia, ref_id, false)?,
+                };
+                Ok((cmd.into(), v))
+            }
+            "set" => {
+                let r = args.positionals();
+                let ref_id = r.first().ok_or_else(|| need("<@ref> <value>"))?;
+                let value = r.get(1).ok_or_else(|| need("<@ref> <value>"))?;
+                let uia = Uia::new()?;
+                Ok((cmd.into(), act::set_value(&uia, ref_id, value)?))
+            }
+            "key" => key_cmd(&args),
+            "type" => type_cmd(&args),
+            "wheel" => {
+                let hwnd = target_window(&args)?;
+                let delta = args
                     .int("--delta")?
                     .or(args.int("--amount")?)
-                    .unwrap_or(-120) as i32,
-            };
-            match r.first() {
-                Some(ref_id) if ref_id.starts_with('@') => {
-                    let uia = Uia::new()?;
-                    Ok(("scroll".into(), act::scroll_ref(&uia, ref_id, delta)?))
-                }
-                _ => {
-                    let hwnd = target_window(&args)?;
-                    let (x, y) = match args.opt("--xy") {
-                        Some(s) => parse_xy(&s)?,
-                        None => window_center(hwnd)?,
-                    };
-                    Ok(("scroll".into(), act::wheel(hwnd, x, y, delta)?))
+                    .unwrap_or(-120) as i32;
+                let (x, y) = match args.opt("--xy") {
+                    Some(s) => parse_xy(&s)?,
+                    None => window_center(hwnd)?,
+                };
+                Ok((cmd.into(), act::wheel(hwnd, x, y, delta)?))
+            }
+            "scroll" => {
+                // scroll <@ref> [增量]  或  scroll --window <id> [--xy x,y] [--delta N]
+                let r = args.positionals();
+                let delta = match r.get(1).and_then(|s| s.parse::<i32>().ok()) {
+                    Some(v) => v,
+                    None => args
+                        .int("--delta")?
+                        .or(args.int("--amount")?)
+                        .unwrap_or(-120) as i32,
+                };
+                match r.first() {
+                    Some(ref_id) if ref_id.starts_with('@') => {
+                        let uia = Uia::new()?;
+                        Ok(("scroll".into(), act::scroll_ref(&uia, ref_id, delta)?))
+                    }
+                    _ => {
+                        let hwnd = target_window(&args)?;
+                        let (x, y) = match args.opt("--xy") {
+                            Some(s) => parse_xy(&s)?,
+                            None => window_center(hwnd)?,
+                        };
+                        Ok(("scroll".into(), act::wheel(hwnd, x, y, delta)?))
+                    }
                 }
             }
-        }
-        "drag" => {
-            let r = args.positionals();
-            let from = parse_xy(r.first().ok_or_else(|| need("<x1,y1> <x2,y2>"))?)?;
-            let to = parse_xy(r.get(1).ok_or_else(|| need("<x1,y1> <x2,y2>"))?)?;
-            let hwnd = target_window(&args)?;
-            Ok((cmd.into(), act::drag(hwnd, from, to)?))
-        }
-        "shot" => Ok(("shot".into(), shot_cmd(&args)?)),
-        "clipboard" => clipboard_cmd(&args),
-        "wait" => Ok(("wait".into(), wait_cmd(&args)?)),
-        "guard" => Ok(("guard".into(), guard_cmd(&args)?)),
-        "elevate" => Ok(("elevate".into(), elevate_cmd(&argv[1..])?)),
-        "run" => Ok(("run".into(), run_cmd(&args)?)),
-        "selftest" => Ok(("selftest".into(), selftest::run()?)),
-        "focus" => Err(
-            DeskError::new("DISABLED", "focus 已禁用：本工具不会把窗口切到前台")
-                .with_suggestion("用 snap/click 在后台操作"),
-        ),
-        "minimize" | "maximize" | "restore" | "close" => {
-            Ok((cmd.into(), window_action(cmd, &args)?))
-        }
-        "move" | "resize" => Ok((cmd.into(), window_geometry(cmd, &args)?)),
-        "launch" => Ok(("launch".into(), launch_cmd(&args)?)),
-        other => {
-            Err(DeskError::new("BAD_ARGS", format!("未知子命令：{other}"))
-                .with_suggestion("desk help"))
-        }
-    };
+            "drag" => {
+                let r = args.positionals();
+                let from = parse_xy(r.first().ok_or_else(|| need("<x1,y1> <x2,y2>"))?)?;
+                let to = parse_xy(r.get(1).ok_or_else(|| need("<x1,y1> <x2,y2>"))?)?;
+                let hwnd = target_window(&args)?;
+                Ok((cmd.into(), act::drag(hwnd, from, to)?))
+            }
+            "shot" => Ok(("shot".into(), shot_cmd(&args)?)),
+            "clipboard" => clipboard_cmd(&args),
+            "wait" => Ok(("wait".into(), wait_cmd(&args)?)),
+            "guard" => Ok(("guard".into(), guard_cmd(&args)?)),
+            "elevate" => Ok(("elevate".into(), elevate_cmd(&argv[1..])?)),
+            "run" => Ok(("run".into(), run_cmd(&args)?)),
+            "selftest" => Ok(("selftest".into(), selftest::run()?)),
+            "focus" => Err(
+                DeskError::new("DISABLED", "focus 已禁用：本工具不会把窗口切到前台")
+                    .with_suggestion("用 snap/click 在后台操作"),
+            ),
+            "minimize" | "maximize" | "restore" | "close" => {
+                Ok((cmd.into(), window_action(cmd, &args)?))
+            }
+            "move" | "resize" => Ok((cmd.into(), window_geometry(cmd, &args)?)),
+            "launch" => Ok(("launch".into(), launch_cmd(&args)?)),
+            other => Err(DeskError::new("BAD_ARGS", format!("未知子命令：{other}"))
+                .with_suggestion("desk help")),
+        };
     if let (Some(obs), Ok((_, data))) = (&obs, &mut result) {
         // 嵌在 observation 下，避免 changed/window/ms 等键和命令自身字段撞车。
         data["observation"] = observe::after(obs);

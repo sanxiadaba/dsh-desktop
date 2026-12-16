@@ -442,7 +442,11 @@ pub fn process_start_time(pid: u32) -> u64 {
         let mut kernel = std::mem::zeroed();
         let mut user = std::mem::zeroed();
         let ok = windows::Win32::System::Threading::GetProcessTimes(
-            h, &mut creation, &mut exit, &mut kernel, &mut user,
+            h,
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
         );
         let _ = CloseHandle(h);
         if ok.is_ok() {

@@ -336,7 +336,10 @@ pub fn run() -> Result<Value> {
             "({},{})->({},{}) ok={cursor_before_ok}/{cursor_after_ok}",
             pt_before.x, pt_before.y, pt_after.x, pt_after.y
         ),
-        cursor_before_ok && cursor_after_ok && pt_before.x == pt_after.x && pt_before.y == pt_after.y,
+        cursor_before_ok
+            && cursor_after_ok
+            && pt_before.x == pt_after.x
+            && pt_before.y == pt_after.y,
     );
 
     unsafe {

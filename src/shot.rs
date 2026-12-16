@@ -181,7 +181,14 @@ fn capture_at(
 pub fn scale_max_edge(img: &Image, max_edge: u32) -> (Image, f64) {
     let longest = img.width.max(img.height);
     if max_edge == 0 || longest <= max_edge {
-        return (Image { width: img.width, height: img.height, bgra: img.bgra.clone() }, 1.0);
+        return (
+            Image {
+                width: img.width,
+                height: img.height,
+                bgra: img.bgra.clone(),
+            },
+            1.0,
+        );
     }
     let scale = max_edge as f64 / longest as f64;
     let nw = ((img.width as f64 * scale).round().max(1.0)) as u32;
@@ -195,7 +202,14 @@ pub fn scale_max_edge(img: &Image, max_edge: u32) -> (Image, f64) {
             bgra.extend_from_slice(&img.bgra[si..si + 4]);
         }
     }
-    (Image { width: nw, height: nh, bgra }, scale)
+    (
+        Image {
+            width: nw,
+            height: nh,
+            bgra,
+        },
+        scale,
+    )
 }
 
 /// 写 PNG。BGRA 在这里换成 RGBA。
