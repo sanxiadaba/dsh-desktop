@@ -428,6 +428,30 @@ pub fn exe_name(pid: u32) -> String {
     }
 }
 
+/// 进程启动时间（FILETIME 的 64 位原值，0 表示读不到）；用来区分 PID 回收后的同名进程。
+pub fn process_start_time(pid: u32) -> u64 {
+    if pid == 0 {
+        return 0;
+    }
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return 0;
+        };
+        let mut creation = std::mem::zeroed();
+        let mut exit = std::mem::zeroed();
+        let mut kernel = std::mem::zeroed();
+        let mut user = std::mem::zeroed();
+        let ok = windows::Win32::System::Threading::GetProcessTimes(
+            h, &mut creation, &mut exit, &mut kernel, &mut user,
+        );
+        let _ = CloseHandle(h);
+        if ok.is_ok() {
+            ((creation.dwHighDateTime as u64) << 32) | creation.dwLowDateTime as u64
+        } else {
+            0
+        }
+    }
+}
 /// 进程的完整性级别 RID：0x1000 低、0x2000 中、0x3000 高、0x4000 系统。
 pub fn integrity_rid(pid: u32) -> Option<u32> {
     use windows::Win32::Security::{

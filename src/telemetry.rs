@@ -479,6 +479,7 @@ fn process_entry(pid: u32, windows: &[WindowRow], threads: &HashMap<u32, u32>) -
         .collect();
     json!({
         "pid": pid,
+        "start_time": win::process_start_time(pid),
         "exe": exe,
         "responding": responding,
         "responding_hwnd": representative.map(|w| w.hwnd).unwrap_or(0),

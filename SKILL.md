@@ -202,7 +202,7 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 已知窗口变隐藏报 `hidden`（不是 `remove`），再出现报 `shown`；
 新出现的隐藏窗口要加 `--all` 才进集合。
 
-`state` 每个进程带 `responding`（发 `WM_NULL` 等回复）、`responding_hwnd`、`threads`、
+`state` 每个进程带 `responding`（发 `WM_NULL` 等回复）、`responding_hwnd`、`start_time`（FILETIME，区分 PID 回收）、`threads`、
 `windows_total/visible/hidden/hung`；`windows[]` 里每个窗口带 `foreground/hung/ghost/owner`。
 `--window` 额外返回 `data.window = {id,hwnd,pid,tid,exe,title,class,visible,minimized,hung,ghost,owner,foreground}`。
 `hung=true` 只是 `IsHungAppWindow` 的判定；要确认消息循环真死了，看 `responding=false`。

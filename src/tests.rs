@@ -354,6 +354,7 @@ fn state_reports_process_and_window_health() {
     let process = &data["processes"][0];
     for key in [
         "pid",
+        "start_time",
         "exe",
         "responding",
         "responding_hwnd",

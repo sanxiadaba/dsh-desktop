@@ -32,3 +32,10 @@
 - **截图按需缩放**：新增 `shot::scale_max_edge`（最近邻保宽高比）；`shot` 加 `--max-edge N`，默认 0=1:1，缩放返回 `scale`+原始/目标宽高可映射回原图。不引入 WebP（可选，遵循不花哨）。
 - **单测**：`shot_scale_max_edge_keeps_aspect_and_maps_back`；E2E `desk shot --screen --max-edge 640` → 640×360（source 2560×1440，scale=0.25）。
 - **门槛证据**：`cargo test --release` 32/32；`selftest` 12/12。commit `f992d79`。
+
+## P5 高级护栏（仅此阶段；默认关/显式开）
+
+- **已落实**：`state` 进程条目增 `start_time`（FILETIME 原值，`win::process_start_time` 基于 `GetProcessTimes`），用于区分 PID 回收后的同名进程；测试 `state_reports_process_and_window_health` 增字段断言。
+- **按"不花哨/不做"取舍（未实现，理由记录）**：本工具无 shell 命令 → 无 shell 白名单对象；无删除/金融类破坏命令 → 无高风险确认对象；物理输入保持 disabled → 不引入依赖物理模式的 5px failsafe/急停；OCR（WinRT）/SoM/WebP/图像修剪/turn 仲裁/0-999 归一化/lease/精简 profile 均为可选或与物理像素模型冲突，按计划 §8"不做"清单不引入（零新依赖、保持单文件）。
+- **不变量不受影响**：P1/P2 的"不抢前台/不动光标/管理员门禁"仍是默认强制项；P5 增项只是只读遥测字段。
+- **门槛证据**：`cargo test --release` 32/32；`selftest` 12/12（随 P4 已验）；实测 `state --pid` 返回 `start_time`。
