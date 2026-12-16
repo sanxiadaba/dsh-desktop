@@ -102,6 +102,7 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 & $desk click  '@s1:e7'                  # 语义优先 → 后台注入兜底
 & $desk click  '@s1:e7' --window w-1234 --mode bg   # 强制后台注入（不动光标）
 & $desk click  '@s1:e7' --verify         # 动作后自动重新读一次状态
+& $desk click  '@s1:e7' --observe       # 动作前后各看一眼，返回 changes-only 差异摘要
 & $desk toggle '@s1:e9' --window w-1234   # 勾选框
 & $desk set    '@s1:e4' "C:\temp\a.hex" --window w-1234   # 直接赋值，返回 value_matches
 & $desk scrollitem '@s1:e120' --window w-1234   # 滚进可见区
@@ -128,6 +129,19 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 & $desk drag "100,200" "400,200" --window $win.id
 ```
 
+## 动作后看变化（changes-only）
+
+给任意动作加 `--observe`，工具会在动作前后各看一眼目标窗口，
+把差异放进 `data.observation`（不额外落盘、不返回 ref，省一次完整 snap）：
+
+```json
+{"changed":true,"appeared":[...],"disappeared":[...],"value_changed":[...],
+ "state_changed":[...],"moved":0,"count_before":12,"count_after":13,"ms":45,
+ "window":{"alive":true,"id":"w-...","title":"...","focused":false}}
+```
+
+`changed` 只在真的有元素/窗口变化时才是 true；配合 `retry` 字段判断是否要重读状态。
+继续用"动作后必须验证"的主循环；`--observe` 只是把验证证据直接带回来。
 ## 窗口
 
 ```powershell
@@ -229,6 +243,7 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 
 ```powershell
 & $desk shot --window $win.id --out C:\temp\ui.png   # 客户区 1:1，被遮挡也能拍
+& $desk shot --window $win.id --max-edge 1280 --out C:\temp\ui.png   # 长边缩到 1280，返回 scale 可映射回原图
 & $desk shot --screen 0 --out C:\temp\screen.png     # 整屏
 & $desk info '@s1:e7'                                # 单个元素的完整信息
 & $desk wait --window $win.id --text "完成" --timeout-ms 15000   # 标题或界面文本
@@ -301,7 +316,7 @@ $ref = ($s.data.elements | Where-Object { $_.name -eq '保存' } | Select-Object
 怀疑环境有问题时先跑自测，它不依赖任何外部程序：
 
 ```powershell
-& $desk selftest            # 10 项：消息注入、子窗口点击/双击/滚轮、键盘、文本、枚举、截图
+& $desk selftest            # 12 项：消息注入、子窗口点击/双击/滚轮、键盘、文本、枚举、截图、前台不变量、光标不变量
 ```
 
 全绿说明注入层是好的，问题就在目标程序那一侧。

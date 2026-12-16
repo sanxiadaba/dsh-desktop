@@ -207,7 +207,7 @@ pub const HELP_MAIN: &str = r#"desk — Windows 桌面控制（观察 / 语义�
                                          截图 PNG；窗口被遮挡也能拍
 
 动作（全部在后台完成）
-   --observe ... changes-only ...
+   --observe 可加在任意动作上：动作前后各看一眼，data.observation 返回 changes-only 变化摘要
   click    <@ref> [--mode semantic|bg] [--verify]
   rclick   <@ref>                        右键
   dclick   <@ref>                        双击
