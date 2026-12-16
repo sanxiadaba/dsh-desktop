@@ -481,3 +481,24 @@ fn observe_diff_nodes_is_stable_when_nothing_changes() {
     assert_eq!(d["appeared"].as_array().unwrap().len(), 0);
     assert_eq!(d["disappeared"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn shot_scale_max_edge_keeps_aspect_and_maps_back() {
+    let img = crate::shot::Image {
+        width: 1920,
+        height: 1080,
+        bgra: vec![7u8; 1920 * 1080 * 4],
+    };
+    let (small, scale) = crate::shot::scale_max_edge(&img, 960);
+    assert_eq!(small.width, 960);
+    assert_eq!(small.height, 540);
+    assert!((scale - 0.5).abs() < 0.001);
+    // 默认不缩放
+    let (same, one) = crate::shot::scale_max_edge(&img, 0);
+    assert_eq!((same.width, same.height), (1920, 1080));
+    assert_eq!(one, 1.0);
+    // 长边已小于上限时不放大
+    let (same2, one2) = crate::shot::scale_max_edge(&img, 3840);
+    assert_eq!((same2.width, same2.height), (1920, 1080));
+    assert_eq!(one2, 1.0);
+}

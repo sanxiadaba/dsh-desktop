@@ -85,6 +85,7 @@ fn takes_value(flag: &str) -> bool {
         "--window"
             | "--depth"
             | "--limit"
+            | "--max-edge"
             | "--out"
             | "--screen"
             | "--mode"
@@ -111,6 +112,7 @@ pub const VALUE_FLAGS: &[&str] = &[
     "--window",
     "--depth",
     "--limit",
+    "--max-edge",
     "--out",
     "--mode",
     "--ref",
@@ -201,7 +203,7 @@ pub const HELP_MAIN: &str = r#"desk — Windows 桌面控制（观察 / 语义�
            [--actionable] [--name 文本]  读 UIA 树，输出带 @ref 的元素（必须给 --window）
   find     <role:名字> [--window <id>]   在树里找元素（等于 snap + 过滤）
   info     <@ref>                        单个元素的完整信息（含 native_hwnd）
-  shot     --window <id> [--out 路径] | --screen
+  shot     --window <id> [--out 路径] [--max-edge N] | --screen
                                          截图 PNG；窗口被遮挡也能拍
 
 动作（全部在后台完成）
@@ -254,7 +256,9 @@ pub fn help_for(cmd: &str) -> &'static str {
         "snap" => {
             "desk snap [--window <id>] [--depth N] [--limit N] [--raw] [--actionable] [--name 文本]\n读 UIA 树。每个元素带 @ref、role、name、actions、rect、depth。\n--actionable 只留能动的元素；--raw 用 RawView（含不可见脚手架）。"
         }
-        "click" => {
+        "shot" => {
+            "desk shot --window <id> [--out 路径] [--max-edge N] | --screen\n截图 PNG。窗口客户区 1:1（默认），被遮挡也能拍；--max-edge N 把长边缩到 N（返回 scale 供坐标映射回原图）。"
+        },        "click" => {
             "desk click <@ref> [--mode semantic|bg] [--verify]\nsemantic=UIA 模式；bg=投递窗口消息。两条路都不会移动光标、不会改变前台。\n--verify 会在动作后重新读一次界面并回报元素状态。\n--observe 会在动作前后各看一眼目标窗口，回报 appeared/disappeared/value_changed/state_changed（changes-only）。"
         }
         "type" => {

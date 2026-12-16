@@ -176,6 +176,28 @@ fn capture_at(
     }
 }
 
+/// 按需缩放：把长边限制到 `max_edge`，返回缩放后的图与实际缩放比。
+/// 默认（max_edge == 0）不缩放，保持 1:1 物理像素与坐标一一对应。
+pub fn scale_max_edge(img: &Image, max_edge: u32) -> (Image, f64) {
+    let longest = img.width.max(img.height);
+    if max_edge == 0 || longest <= max_edge {
+        return (Image { width: img.width, height: img.height, bgra: img.bgra.clone() }, 1.0);
+    }
+    let scale = max_edge as f64 / longest as f64;
+    let nw = ((img.width as f64 * scale).round().max(1.0)) as u32;
+    let nh = ((img.height as f64 * scale).round().max(1.0)) as u32;
+    let mut bgra = Vec::with_capacity(nw as usize * nh as usize * 4);
+    for y in 0..nh {
+        let sy = ((y as f64 / scale).round() as u32).min(img.height - 1);
+        for x in 0..nw {
+            let sx = ((x as f64 / scale).round() as u32).min(img.width - 1);
+            let si = (sy as usize * img.width as usize + sx as usize) * 4;
+            bgra.extend_from_slice(&img.bgra[si..si + 4]);
+        }
+    }
+    (Image { width: nw, height: nh, bgra }, scale)
+}
+
 /// 写 PNG。BGRA 在这里换成 RGBA。
 pub fn save_png(img: &Image, path: &std::path::Path) -> Result<()> {
     if let Some(parent) = path.parent() {

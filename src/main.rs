@@ -974,12 +974,14 @@ fn parse_xy(s: &str) -> Result<(i32, i32)> {
 }
 
 fn shot_cmd(args: &Args) -> Result<Value> {
-    let img = if args.has("--screen") {
+    let raw = if args.has("--screen") {
         shot::screen()?
     } else {
         let hwnd = target_window(args)?;
         shot::window(hwnd)?
     };
+    let max_edge = args.int("--max-edge")?.unwrap_or(0).max(0) as u32;
+    let (img, scale) = shot::scale_max_edge(&raw, max_edge);
     let path = match args.opt("--out") {
         Some(p) => std::path::PathBuf::from(p),
         None => {
@@ -993,6 +995,9 @@ fn shot_cmd(args: &Args) -> Result<Value> {
         "path": path.display().to_string(),
         "width": img.width,
         "height": img.height,
+        "source_width": raw.width,
+        "source_height": raw.height,
+        "scale": scale,
     }))
 }
 
