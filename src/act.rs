@@ -538,6 +538,8 @@ pub fn snap(uia: &Uia, hwnd: HWND, opts: &WalkOptions, persist: bool) -> Result<
         created_ms: now_ms(),
         nodes,
         raw_view: opts.raw_view,
+        limit: opts.limit,
+        depth: opts.max_depth,
     };
     if persist {
         store::save(&file)?;

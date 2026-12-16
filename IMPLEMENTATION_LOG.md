@@ -1,0 +1,19 @@
+# 实施日志
+
+> 按 `WINDOWS_CONTROL_SKILL_PLAN.md` 执行 P0–P6；每阶段记录决策、改动、门槛证据。
+
+## P0 身份与架构决策（不写功能代码）
+
+- **正式名/唯一安装名**：`desktop`。`winctl` 仅为项目内部代号，不建第二个安装入口、不作为技能名。
+- **frontmatter 名**：`SKILL.md` 的 `name: desktop` 与目录名 `~/.dsh/skills/desktop` 一致；`~/.dsh/skills` 下只有一个 Windows 控制 skill。
+- **observe.rs 事实核定**：`src/main.rs` 第 1–14 行无 `mod observe;`，`observe.rs` 是死代码，未编进二进制；`uia.rs::snapshot` 签名为 `Result<Vec<Node>>`，而 `observe.rs:224` 解构 `(nodes, _)`，类型不匹配属实，但因文件未被声明，**不影响编译/二进制**。撤销「源码/二进制不一致」定性。
+- **架构决策（写死）**：**wire-in `observe.rs`**（不删除）。理由：changes-only diff 是计划 §5 必做项，模块已有 317 行完整实现，只需修签名并接入。验证架构 = `snap` 落盘快照 → ref → 语义动作 → 回读验证；`observe-diff` 作为动作前后的进程内增强证据，不另起并行存储体系。
+- **不变量（P1 起固化，默认/语义/后台模式强制）**：不抢前台、不动光标；非管理员除 `status/help/elevate` 外返回 `NEED_ADMIN`；物理输入仅显式 `--mode physical` 开启的 escape hatch（本期保持 disabled，测试锁定）；不做 turn 仲裁/workflow id（SKILL 是被动 CLI，无法也不应碰 harness 层）。
+- **门槛证据**：本阶段未改任何功能代码。`cargo test` 27/27 通过；`cargo build --release` 通过；部署版 `desk.exe selftest` 10/10 通过（2026-12-16 实测）。
+
+## P1 执行决策 + 不变量加固
+
+- **wire-in observe.rs**：`main.rs` 加 `mod observe;`；修正 `observe.rs` 中 `uia.snapshot` 调用签名（`Ok(nodes)`）；补齐 wire-in 暴露的 6 个隐藏编译错误：`store.rs` 增 `SnapshotFile.limit/depth`（serde default 300/16）与 `latest_for_window()`，`act.rs` 写快照时填入 limit/depth，`observe.rs` 用 `enum_all_windows()`（基于 `win::enum_hwnds()` + `describe(..., true)`）替代旧 `enum_windows(true)`，用 `describe().pid` 替代 `win::pid_of`。
+- **不变量可验证化**：`selftest` 从 10 项增至 12 项，新增 `invariant_foreground`（前台 HWND 前后一致）与 `invariant_cursor`（物理光标坐标前后一致）；`tests.rs` 新增源码级测试 `no_physical_input_symbols_in_action_layer`，确认 action 层无 `SendInput/SetCursorPos/mouse_event/keybd_event`（注释除外）。
+- **命令表唯一真相**：未新增/删除命令；`commands.rs` 仍为唯一清单，`focus` 保持 DISABLED、`--mode physical` 保持 BAD_ARGS（既有测试 `removed_features_stay_removed` 锁定）。
+- **门槛证据**：`cargo test --release` 28/28 通过；`cargo build --release` 通过；`target/release/desk.exe selftest` 12/12 通过（前台 `0x20136->0x20136`、光标 `(2520,905)->(2520,905)`）。编译警告 9 条均为 observe 模块尚未接入 dispatch，将在 P2 消除。

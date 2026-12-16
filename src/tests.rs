@@ -397,3 +397,23 @@ fn ghost_detection_covers_class_and_dwm() {
     assert!(crate::telemetry::is_ghost("SomeClass", "dwm.exe"));
     assert!(!crate::telemetry::is_ghost("Notepad", "notepad.exe"));
 }
+
+/// 不变量（源码级）：动作层不得出现物理输入/移动光标的 Win32 调用。
+/// 这些都是"抢前台/动光标"的实现，一旦引入就违背本技能身份。
+#[test]
+fn no_physical_input_symbols_in_action_layer() {
+    for src in [include_str!("input.rs"), include_str!("act.rs"), include_str!("main.rs")] {
+        // 注释里提到 "不发 SendInput" 是文档，不算实现；只看代码部分。
+        let code: String = src
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for sym in ["SendInput", "SetCursorPos", "mouse_event", "keybd_event"] {
+            assert!(
+                !code.contains(sym),
+                "动作层出现物理输入符号 {sym}（会抢前台/动光标）"
+            );
+        }
+    }
+}

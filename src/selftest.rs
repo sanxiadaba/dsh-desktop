@@ -8,13 +8,13 @@ use crate::win;
 use serde_json::{Value, json};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, AtomicIsize, AtomicU32, Ordering};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    GetMessageW, MSG, PostMessageW, RegisterClassW, TranslateMessage, WM_CHAR, WM_CLOSE,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT, WNDCLASSW,
-    WS_CHILD, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    GetCursorPos, GetForegroundWindow, GetMessageW, MSG, PostMessageW, RegisterClassW,
+    TranslateMessage, WM_CHAR, WM_CLOSE, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEWHEEL, WM_QUIT, WNDCLASSW, WS_CHILD, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 struct Counters {
@@ -194,6 +194,11 @@ pub fn run() -> Result<Value> {
     };
     std::thread::sleep(std::time::Duration::from_millis(200));
 
+    // 不变量基线：所有注入都不应抢前台、不应移动物理光标。
+    let fg_before = unsafe { GetForegroundWindow() };
+    let mut pt_before = POINT { x: 0, y: 0 };
+    let cursor_before_ok = unsafe { GetCursorPos(&mut pt_before) }.is_ok();
+
     let mut results: Vec<Value> = Vec::new();
     let mut check = |name: &str, want: &str, got: String, pass: bool| {
         results.push(json!({"check": name, "want": want, "got": got, "pass": pass}));
@@ -312,6 +317,26 @@ pub fn run() -> Result<Value> {
         "non-empty",
         format!("{:?}", shot.map(|i| (i.width, i.height))),
         ok_shot,
+    );
+
+    // 7) 不变量：整轮后台注入之后，前台窗口与物理光标都没变。
+    let fg_after = unsafe { GetForegroundWindow() };
+    let mut pt_after = POINT { x: 0, y: 0 };
+    let cursor_after_ok = unsafe { GetCursorPos(&mut pt_after) }.is_ok();
+    check(
+        "invariant_foreground",
+        "unchanged",
+        format!("{:?}->{:?}", fg_before.0, fg_after.0),
+        fg_before.0 == fg_after.0,
+    );
+    check(
+        "invariant_cursor",
+        "unchanged",
+        format!(
+            "({},{})->({},{}) ok={cursor_before_ok}/{cursor_after_ok}",
+            pt_before.x, pt_before.y, pt_after.x, pt_after.y
+        ),
+        cursor_before_ok && cursor_after_ok && pt_before.x == pt_after.x && pt_before.y == pt_after.y,
     );
 
     unsafe {

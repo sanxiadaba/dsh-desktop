@@ -4,6 +4,7 @@ mod clipboard;
 mod commands;
 mod error;
 mod input;
+mod observe;
 mod selftest;
 mod shot;
 mod store;

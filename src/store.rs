@@ -26,7 +26,15 @@ pub struct SnapshotFile {
     /// 生成这棵树时用的是 RawView 还是 ControlView。解析 ref 必须用同一种。
     #[serde(default)]
     pub raw_view: bool,
+    /// 生成快照时的遍历上限；动作后 diff 必须用同一组上限，否则会把"没截到"误报成"消失了"。
+    #[serde(default = "default_limit")]
+    pub limit: usize,
+    #[serde(default = "default_depth")]
+    pub depth: usize,
 }
+
+fn default_limit() -> usize { 300 }
+fn default_depth() -> usize { 16 }
 
 impl SnapshotFile {
     pub fn find(&self, ref_id: &str) -> Option<&Node> {
@@ -126,6 +134,34 @@ pub fn load(sid: &str) -> Result<SnapshotFile> {
     })?;
     serde_json::from_str(&text)
         .map_err(|e| DeskError::new("STORE_FAILED", format!("快照损坏：{e}")))
+}
+
+/// 找某个窗口最近一次落盘的快照（observe-diff 用同一组遍历上限）。
+pub fn latest_for_window(window_id: &str) -> Option<SnapshotFile> {
+    let dir = snapshots_dir();
+    let mut best: Option<(std::time::SystemTime, SnapshotFile)> = None;
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let Some(sid) = name.strip_suffix(".json") else { continue };
+        if !is_valid_sid(sid) {
+            continue;
+        }
+        let meta = entry.metadata().ok()?;
+        if meta.len() > MAX_SNAPSHOT_BYTES {
+            continue;
+        }
+        let modified = meta.modified().ok()?;
+        let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+        let Ok(snap) = serde_json::from_str::<SnapshotFile>(&text) else { continue };
+        if snap.window_id != window_id {
+            continue;
+        }
+        if best.as_ref().map(|(t, _)| modified > *t).unwrap_or(true) {
+            best = Some((modified, snap));
+        }
+    }
+    best.map(|(_, snap)| snap)
 }
 
 /// 解析后必须仍落在快照目录内：挡住 `..\..\x`、junction 重定向与 UNC。

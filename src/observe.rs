@@ -79,7 +79,7 @@ pub fn capture(args: &Args) -> Observation {
         baseline,
         title,
         // 连不可见/工具窗口一起记，才能发现"菜单弹窗"这类无标题的新 HWND。
-        windows: win::enum_windows(true).into_iter().map(|w| w.id).collect(),
+        windows: enum_all_windows().into_iter().map(|w| w.id).collect(),
         limit,
         depth,
         raw_view,
@@ -136,6 +136,14 @@ fn group(nodes: &[Node]) -> HashMap<String, Vec<&Node>> {
     map
 }
 
+/// 连不可见/工具窗口一起枚举：弹窗可能是空标题的 #32768，不能只看可见窗口。
+fn enum_all_windows() -> Vec<win::WindowInfo> {
+    win::enum_hwnds()
+        .into_iter()
+        .filter_map(|h| unsafe { win::describe(h, true) })
+        .collect()
+}
+
 /// 在动作之后调用：重新看一眼，算出变化摘要。
 pub fn after(obs: &Observation) -> Value {
     let started = std::time::Instant::now();
@@ -151,9 +159,13 @@ pub fn after(obs: &Observation) -> Value {
 
     // 新出现的顶层窗口（模态框、菜单弹窗、被 launch 拉起的窗口）。
     // 菜单弹窗通常是空标题的 #32768，所以不能只看"标题非空"。
-    let target_pid = obs.target.map(win::pid_of).unwrap_or_default();
+    let target_pid = obs
+        .target
+        .and_then(|h| unsafe { win::describe(h, true) })
+        .map(|i| i.pid)
+        .unwrap_or_default();
     let mut new_windows = Vec::new();
-    for info in win::enum_windows(true) {
+    for info in enum_all_windows() {
         if obs.windows.contains(&info.id) || !info.visible {
             continue;
         }
@@ -222,7 +234,7 @@ pub fn after(obs: &Observation) -> Value {
         raw_view: obs.raw_view,
     };
     let nodes = match uia.snapshot(hwnd, "sobs", &opts) {
-        Ok((nodes, _)) => nodes,
+        Ok(nodes) => nodes,
         Err(e) => {
             out["error"] = json!(e.code);
             out["ms"] = json!(started.elapsed().as_millis() as u64);
