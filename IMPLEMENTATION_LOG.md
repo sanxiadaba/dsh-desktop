@@ -39,3 +39,16 @@
 - **按"不花哨/不做"取舍（未实现，理由记录）**：本工具无 shell 命令 → 无 shell 白名单对象；无删除/金融类破坏命令 → 无高风险确认对象；物理输入保持 disabled → 不引入依赖物理模式的 5px failsafe/急停；OCR（WinRT）/SoM/WebP/图像修剪/turn 仲裁/0-999 归一化/lease/精简 profile 均为可选或与物理像素模型冲突，按计划 §8"不做"清单不引入（零新依赖、保持单文件）。
 - **不变量不受影响**：P1/P2 的"不抢前台/不动光标/管理员门禁"仍是默认强制项；P5 增项只是只读遥测字段。
 - **门槛证据**：`cargo test --release` 32/32；`selftest` 12/12（随 P4 已验）；实测 `state --pid` 返回 `start_time`。
+
+## P6 端到端验收（按计划 §7 八条）
+
+1. **名实一致**：`~/.dsh/skills/desktop` junction → `D:\repo\z_code\Git\dsh-desktop`；frontmatter `name: desktop`；无 `winctl` 安装入口；20 个 skill 全为 junction 无副本；无第二个 dsh-desktop 技能。PASS
+2. **可编译与一致性**：`cargo test --release` 32/32；`cargo build --release` 通过；observe.rs 已 wire-in 且签名修正；部署 `desk.exe` 与 `target/release/desk.exe` 哈希一致（build.cmd 已重部署）。PASS
+3. **不变量**：`selftest` 12/12 含 `invariant_foreground`（0x20136→0x20136）与 `invariant_cursor`（(2520,905)→(2520,905)）；`--mode physical` → BAD_ARGS；`focus` → DISABLED；`status` 显示 high 完整性、needs_admin=false。PASS
+4. **真实 GUI 端到端**：启动 notepad（`launch` 后前台未变）→ `windows --title` 找到 `w-280ab0` → `snap --actionable`（22 元素，edit=@e1）→ `set <ref> DSH-E2E-OK`（mode=semantic:set, value_matches=true, observation.changed=true）→ `info <ref>` 回读 value=DSH-E2E-OK → `shot --max-edge 640`（640×281, scale=0.40）→ `clipboard set/get` 往返 DSH-CLIP-OK → `close`，全程前台 id 不变。PASS
+5. **观察准确性**：`observe_diff_nodes_detects_changes` / `_is_stable` 单测覆盖 appeared/disappeared/value_changed/state_changed；E2E `set --observe` 回报 changed=true；ref 失效实测（杀掉目标进程后 click 旧 ref）返回 `WINDOW_GONE` 显式错误而非误操作。PASS
+6. **动作可靠性**：`set` 回读 value_matches=true（dispatched≠verified）；语义优先→`bg:*` 回退（强制 `click --mode bg` 返回 mode=bg）；`ensure_inside` 越界报 POINT_OUTSIDE。PASS
+7. **物理模式默认关闭**：`parse_mode("physical")` 单测锁定 BAD_ARGS；`removed_features_stay_removed` 通过；无物理输入符号（源码级测试）。PASS
+8. **护栏与文档**：`every_command_is_in_the_help_text`、`every_command_is_documented_in_the_skill` 通过；P5 高级护栏无实现项故无默认开；`selftest` 12/12。PASS
+
+**结论**：计划 §7 八条验收标准全部满足，P0–P6 完成。`desk.exe` 已重新部署到技能目录；本轮所有改动均已提交。
