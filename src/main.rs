@@ -200,7 +200,14 @@ fn run(argv: &[String]) -> Result<(String, Value)> {
     // 看门狗：UIA / PrintWindow 都是阻塞调用，目标挂死时整条命令会永远不返回。
     // 单次执行，超时直接给出明确错误并退出，比挂住好。
     start_watchdog(watchdog_budget(&args));
-    match cmd {
+    // --observe：动作前后各看一眼目标窗口，把 changes-only diff 直接放进 data。
+    // 观测不落盘、不返回 ref；省掉 agent 自己再 snap 一次整棵树。
+    let obs = if args.has("--observe") {
+        Some(observe::capture(&args))
+    } else {
+        None
+    };
+    let mut result = match cmd {
         "help" => Ok(("help".into(), json!({ "help": cli::help_for("") }))),
         "status" => Ok(("status".into(), status()?)),
         "windows" => Ok(("windows".into(), telemetry::windows_cmd(&args)?)),
@@ -318,7 +325,12 @@ fn run(argv: &[String]) -> Result<(String, Value)> {
             Err(DeskError::new("BAD_ARGS", format!("未知子命令：{other}"))
                 .with_suggestion("desk help"))
         }
+    };
+    if let (Some(obs), Ok((_, data))) = (&obs, &mut result) {
+        // 嵌在 observation 下，避免 changed/window/ms 等键和命令自身字段撞车。
+        data["observation"] = observe::after(obs);
     }
+    result
 }
 
 /// 键盘该发给谁：线程焦点子控件 → 可聚焦的 edit/document → 顶层窗口。

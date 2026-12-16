@@ -23,6 +23,90 @@ pub struct Observation {
     raw_view: bool,
 }
 
+/// 纯 diff：给定前后两组扁平节点，算出界面变化摘要（可单测，不碰 UIA/窗口）。
+pub fn diff_nodes(before: &[Node], after_nodes: &[Node]) -> Value {
+    let before_map = group(before);
+    let after_map = group(after_nodes);
+    let mut appeared = Vec::new();
+    let mut disappeared = Vec::new();
+    let mut value_changed = Vec::new();
+    let mut state_changed = Vec::new();
+    let mut moved = 0usize;
+
+    // 用"同一位置是否已有节点"来配对，避免同名兄弟被删后报错实例。
+    for (key, now) in &after_map {
+        let old = before_map.get(key).cloned().unwrap_or_default();
+        if now.len() > old.len() {
+            for n in now
+                .iter()
+                .filter(|n| !old.iter().any(|o| same_place(o, n)))
+                .take(10)
+            {
+                appeared.push(brief(n));
+            }
+        }
+    }
+    for (key, before_nodes) in &before_map {
+        let now = after_map.get(key).cloned().unwrap_or_default();
+        if before_nodes.len() > now.len() {
+            for n in before_nodes
+                .iter()
+                .filter(|n| !now.iter().any(|o| same_place(o, n)))
+                .take(10)
+            {
+                disappeared.push(brief(n));
+            }
+        }
+    }
+    for (key, now) in &after_map {
+        let Some(before_nodes) = before_map.get(key) else {
+            continue;
+        };
+        if before_nodes.len() != now.len() {
+            continue;
+        }
+        for (b, a) in before_nodes.iter().zip(now.iter()) {
+            if b.value != a.value && (b.value.is_some() || a.value.is_some()) {
+                value_changed.push(json!({
+                    "role": a.role, "name": a.name,
+                    "from": b.value, "to": a.value,
+                }));
+            }
+            if b.checked != a.checked || b.selected != a.selected || b.focused != a.focused {
+                state_changed.push(json!({
+                    "role": a.role, "name": a.name,
+                    "from": {"checked": b.checked, "selected": b.selected, "focused": b.focused},
+                    "to": {"checked": a.checked, "selected": a.selected, "focused": a.focused},
+                }));
+            }
+            if !b.rect.is_empty()
+                && !a.rect.is_empty()
+                && (b.rect.x != a.rect.x || b.rect.y != a.rect.y)
+            {
+                moved += 1;
+            }
+        }
+    }
+    appeared.truncate(10);
+    disappeared.truncate(10);
+    value_changed.truncate(5);
+    state_changed.truncate(5);
+    let changed = !appeared.is_empty()
+        || !disappeared.is_empty()
+        || !value_changed.is_empty()
+        || !state_changed.is_empty()
+        || moved > 0;
+    json!({
+        "changed": changed,
+        "appeared": appeared,
+        "disappeared": disappeared,
+        "value_changed": value_changed,
+        "state_changed": state_changed,
+        "moved": moved,
+        "count_before": before.len(),
+        "count_after": after_nodes.len(),
+    })
+}
 /// 在动作之前调用：记下目标窗口、它当前的树、以及顶层窗口集合。
 pub fn capture(args: &Args) -> Observation {
     let mut target = None;
@@ -242,88 +326,12 @@ pub fn after(obs: &Observation) -> Value {
         }
     };
 
-    let before_map = group(&obs.baseline);
-    let after_map = group(&nodes);
-    let mut appeared = Vec::new();
-    let mut disappeared = Vec::new();
-    let mut value_changed = Vec::new();
-    let mut state_changed = Vec::new();
-    let mut moved = 0usize;
-
-    // 用"同一位置是否已有节点"来配对，避免同名兄弟被删后报错实例。
-    for (key, now) in &after_map {
-        let old = before_map.get(key).cloned().unwrap_or_default();
-        if now.len() > old.len() {
-            for n in now
-                .iter()
-                .filter(|n| !old.iter().any(|o| same_place(o, n)))
-                .take(10)
-            {
-                appeared.push(brief(n));
-            }
+    let diff = diff_nodes(&obs.baseline, &nodes);
+    if let Some(obj) = diff.as_object() {
+        for (k, v) in obj {
+            out[k] = v.clone();
         }
     }
-    for (key, before) in &before_map {
-        let now = after_map.get(key).cloned().unwrap_or_default();
-        if before.len() > now.len() {
-            for n in before
-                .iter()
-                .filter(|n| !now.iter().any(|o| same_place(o, n)))
-                .take(10)
-            {
-                disappeared.push(brief(n));
-            }
-        }
-    }
-    for (key, now) in &after_map {
-        let Some(before) = before_map.get(key) else {
-            continue;
-        };
-        if before.len() != now.len() {
-            continue;
-        }
-        for (b, a) in before.iter().zip(now.iter()) {
-            if b.value != a.value && (b.value.is_some() || a.value.is_some()) {
-                value_changed.push(json!({
-                    "role": a.role, "name": a.name,
-                    "from": b.value, "to": a.value,
-                }));
-            }
-            // 勾选/选中/焦点变化也是"界面变了"，不能只比 value。
-            if b.checked != a.checked || b.selected != a.selected || b.focused != a.focused {
-                state_changed.push(json!({
-                    "role": a.role, "name": a.name,
-                    "from": {"checked": b.checked, "selected": b.selected, "focused": b.focused},
-                    "to": {"checked": a.checked, "selected": a.selected, "focused": a.focused},
-                }));
-            }
-            if !b.rect.is_empty()
-                && !a.rect.is_empty()
-                && (b.rect.x != a.rect.x || b.rect.y != a.rect.y)
-            {
-                moved += 1;
-            }
-        }
-    }
-    appeared.truncate(10);
-    disappeared.truncate(10);
-    value_changed.truncate(5);
-    state_changed.truncate(5);
-    if !appeared.is_empty()
-        || !disappeared.is_empty()
-        || !value_changed.is_empty()
-        || !state_changed.is_empty()
-        || moved > 0
-    {
-        out["changed"] = json!(true);
-    }
-    out["appeared"] = json!(appeared);
-    out["disappeared"] = json!(disappeared);
-    out["value_changed"] = json!(value_changed);
-    out["state_changed"] = json!(state_changed);
-    out["moved"] = json!(moved);
-    out["count_before"] = json!(obs.baseline.len());
-    out["count_after"] = json!(nodes.len());
     out["ms"] = json!(started.elapsed().as_millis() as u64);
     out
 }

@@ -135,6 +135,7 @@ pub const VALUE_FLAGS: &[&str] = &[
 pub const BOOL_FLAGS: &[&str] = &[
     "--all",
     "--actionable",
+    "--observe",
     "--raw",
     "--verify",
     "--screen",
@@ -204,6 +205,7 @@ pub const HELP_MAIN: &str = r#"desk — Windows 桌面控制（观察 / 语义�
                                          截图 PNG；窗口被遮挡也能拍
 
 动作（全部在后台完成）
+   --observe ... changes-only ...
   click    <@ref> [--mode semantic|bg] [--verify]
   rclick   <@ref>                        右键
   dclick   <@ref>                        双击
@@ -253,7 +255,7 @@ pub fn help_for(cmd: &str) -> &'static str {
             "desk snap [--window <id>] [--depth N] [--limit N] [--raw] [--actionable] [--name 文本]\n读 UIA 树。每个元素带 @ref、role、name、actions、rect、depth。\n--actionable 只留能动的元素；--raw 用 RawView（含不可见脚手架）。"
         }
         "click" => {
-            "desk click <@ref> [--mode semantic|bg] [--verify]\nsemantic=UIA 模式；bg=投递窗口消息。两条路都不会移动光标、不会改变前台。\n--verify 会在动作后重新读一次界面并回报元素状态。"
+            "desk click <@ref> [--mode semantic|bg] [--verify]\nsemantic=UIA 模式；bg=投递窗口消息。两条路都不会移动光标、不会改变前台。\n--verify 会在动作后重新读一次界面并回报元素状态。\n--observe 会在动作前后各看一眼目标窗口，回报 appeared/disappeared/value_changed/state_changed（changes-only）。"
         }
         "type" => {
             "desk type <文本> [--window <id>|--ref <@ref>] [--method auto|value|keys|paste]\nauto/keys=逐字 WM_CHAR（ASCII 和中文都行，绕过输入法）；value=UIA ValuePattern 直接写值；paste=剪贴板+粘贴。"

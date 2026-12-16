@@ -417,3 +417,67 @@ fn no_physical_input_symbols_in_action_layer() {
         }
     }
 }
+
+#[test]
+fn observe_flag_is_accepted() {
+    let a = Args::new(&argv(&["click", "@s1:e3", "--observe"]));
+    assert!(a.validate().is_ok(), "--observe should be accepted");
+    assert!(a.has("--observe"));
+}
+
+fn synth_node(
+    ref_id: &str,
+    role: &str,
+    name: &str,
+    value: Option<&str>,
+    checked: Option<bool>,
+    x: i32,
+) -> crate::uia::Node {
+    crate::uia::Node {
+        ref_id: ref_id.into(),
+        role: role.into(),
+        name: name.into(),
+        automation_id: String::new(),
+        class_name: String::new(),
+        rect: crate::win::Rect { x, y: 10, width: 80, height: 20 },
+        actions: vec![],
+        value: value.map(str::to_string),
+        checked,
+        selected: None,
+        enabled: true,
+        offscreen: false,
+        focused: false,
+        depth: 1,
+        path: vec![0],
+        children: 0,
+    }
+}
+
+#[test]
+fn observe_diff_nodes_detects_changes() {
+    let before = vec![
+        synth_node("@s1:e1", "button", "save", None, None, 10),
+        synth_node("@s1:e2", "checkbox", "enable", Some("off"), Some(false), 10),
+    ];
+    let mut after = before.clone();
+    after[1].value = Some("on".into());
+    after[1].checked = Some(true);
+    after.push(synth_node("@s1:e3", "edit", "path", None, None, 10));
+
+    let d = crate::observe::diff_nodes(&before, &after);
+    assert_eq!(d["changed"], true);
+    assert_eq!(d["count_before"], 2);
+    assert_eq!(d["count_after"], 3);
+    assert!(d["appeared"].as_array().is_some_and(|a| !a.is_empty()));
+    assert!(d["value_changed"].as_array().is_some_and(|a| !a.is_empty()));
+    assert!(d["state_changed"].as_array().is_some_and(|a| !a.is_empty()));
+}
+
+#[test]
+fn observe_diff_nodes_is_stable_when_nothing_changes() {
+    let nodes = vec![synth_node("@s1:e1", "button", "save", None, None, 10)];
+    let d = crate::observe::diff_nodes(&nodes, &nodes);
+    assert_eq!(d["changed"], false);
+    assert_eq!(d["appeared"].as_array().unwrap().len(), 0);
+    assert_eq!(d["disappeared"].as_array().unwrap().len(), 0);
+}
